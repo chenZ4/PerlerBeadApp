@@ -50,6 +50,12 @@ s = p.read_text(encoding="utf-8")
 old = "@StateObject private var vm = AppViewModel()"
 assert old in s, "ContentView 注入锚点未找到: " + old
 s = s.replace(old, "@ObservedObject var vm: AppViewModel")
+# 注入后 ContentView(vm:) 需要参数：同步修正 #Preview 里的默认构造
+s = s.replace('''#Preview("主界面") {
+    ContentView()
+''', '''#Preview("主界面") {
+    ContentView(vm: AppViewModel())
+''')
 p.write_text(s, encoding="utf-8")
 
 p = dest / "Engine.swift"

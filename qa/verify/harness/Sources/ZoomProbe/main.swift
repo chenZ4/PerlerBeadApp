@@ -26,6 +26,26 @@ struct ZoomProbeCLI {
                     fflush(stdout)
                     exit(0)
                 }
+                if phase == "esc" {
+                    let session = ProbeSession(repoRoot: root, outDir: outDir, phase: phase)
+                    try session.setUp()
+                    let esc = try EscProbe.run(session)
+                    try writeJSON(["phase": phase, "esc": esc, "notes": session.notes],
+                                  to: outDir + "/esc_probe.json")
+                    print("PROBE DONE phase=esc")
+                    fflush(stdout)
+                    exit(0)
+                }
+                if phase == "keys" {
+                    let session = ProbeSession(repoRoot: root, outDir: outDir, phase: phase)
+                    try session.setUp()
+                    let keys = try KeyProbe.run(session)
+                    try writeJSON(["phase": phase, "keys": keys, "notes": session.notes],
+                                  to: outDir + "/keys_probe.json")
+                    print("PROBE DONE phase=keys")
+                    fflush(stdout)
+                    exit(0)
+                }
                 if phase == "cover" {
                     let cover = try CoverProbe.run(repoRoot: root, outDir: outDir)
                     try writeJSON(["phase": phase, "cover": cover],

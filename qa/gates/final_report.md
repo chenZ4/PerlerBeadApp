@@ -11,10 +11,68 @@
 
 ---
 
+# 2.6.1 快捷键修复最终门禁复测（T19/T20/T21，2026-10-24 16:47–16:50）
+
+> 本节是最新门禁终态（由 T21 执行）；下方 2.6.0 / 2.5.x / T7 段落保留为历史对照。
+> 证据归档：2.6.1 -> qa/gates/logs/final/；2.6.0 -> qa/gates/logs/final_2.6.0/；2.5.1 -> final_2.5.1/；2.5.0 -> final_2.5.0/；T7/2.2.0 -> final_2.2.0/。
+
+## A. 背景（用户实测「快捷键都没有绑定」）
+
+- **根因（Lead 审计）**：界面上提示的快捷键大量是「假提示」——真正只有生成按钮上的 ⌘G（无图时 disabled）与隐藏 shortcutHost 的 ⌘=/⌘-/⌘0；⌘O、⌘E、⇧⌘E、⌘. 取消、ESC 关闭画廊、空格按住对比原图**均无真实绑定**。
+- **T19 修复（ui-audit）**：
+  - 新建 KeyboardCommands.swift：AppCommand 枚举 + AppShortcuts 单一来源（key/modifiers 表）+ NotificationCenter.perlerCommand 分发；File 菜单加入 打开图片…⌘O / 生成图纸 ⌘G / 取消生成 ⌘. / 导出 PNG…⌘E / 导出 PDF…⇧⌘E / 放大 ⌘= / 缩小 ⌘- / 实际大小 ⌘0（保留标准 Edit/View），PerlerApp 通过 WindowGroup.commands 挂载。
+  - ContentView 删除生成按钮上的假 ⌘G 与隐藏 shortcutHost；统一用 .onReceive 处理命令（open/generate/cancel/exportPNG/exportPDF/zoomIn/zoomOut/resetView），无图/未生成/非忙时给状态提示而非静默。
+  - 空格按住对比：KeyStateCatcher（NSEvent 本地监视 keyCode 49，无 command/option/control）→ 按住显示原图 overlay、松开复位；跳过文本输入态（NSTextView/字段编辑器）与弹窗态。
+  - ESC：特效画廊关闭按钮加 .keyboardShortcut(.cancelAction)；PDF confirmationDialog 默认取消；色卡保留 cancelAction。
+  - QA 钩子：PERLER_KEYTEST=1 时打印菜单快捷键 dump、依次 post 8 个合成键事件、输出 action 日志（仅 env 生效，正常使用无影响）；新增 ShortcutTests 6 项（命令/通知映射/快捷键表/空格 gate/菜单标题）。
+- **T20 独立验证（view-verify）全 PASS**：静态审计 8/8 提示有绑定、0 假提示、无重复/无 disabled；真实 app 合成键事件**独立 2 次结果一致**（8 命令全触发 + ⇧⌘= 边角共 9 条、[KEYTEST] done）；空格 overlay 像素实测（洋红 1,123,424→0→恢复）；PDF 模式弹窗合成 ESC 实测关闭；⌘G 真链路生成 29×29/841 颗、⌘E 真链路导出 PNG 142,404 bytes；无图/未生成状态提示非静默。剩余 3 项人工步骤（输入框内空格、画廊/色卡 ESC）已在报告中列出。
+- 门禁时 HEAD = 1c87882，工作区含 2.6.1 未提交改动；Lead 在 16:47:34 做最后文件结尾规范化并重构建通过、源码冻结（早于 swift test/build 步骤）。
+- 本轮为只读门禁复测：未改源码/测试，未 git commit/push。
+
+## B. 最终门禁终态（严格顺序、无并发）
+
+| # | 步骤 | 命令 | 耗时 | 退出码 | 通过 | 失败 | 用户数据副作用 | 日志 |
+|---|---|---|---|---|---|---|---|---|
+| 1 | run_tests | conda run -n pindou python tests/run_tests.py | 41.0s | 0 | **279** | **0** | **0** | qa/gates/logs/final/run_tests.log |
+| 2 | gui_smoke | conda run -n pindou python tests/gui_smoke.py | 15.7s | 0 | **92** | **0** | **0** | qa/gates/logs/final/gui_smoke.log |
+| 3 | stress_protocol | conda run -n pindou python tests/stress_protocol.py | 44.5s | 0 | **12** | **0** | **0** | qa/gates/logs/final/stress_protocol.log |
+| 4 | swift test（PERLER_* env 注入） | cd app && swift test --disable-sandbox | 38.0s | 0 | **117** | **0** | **0** | qa/gates/logs/final/swift_test_isolated.log |
+| 5 | swift build | cd app && swift build --disable-sandbox | 0.9s | 0 | — | — | **0** | qa/gates/logs/final/swift_build.log |
+| — | **合计** | — | **≈140s** | — | **500** | **0** | **0** | qa/gates/logs/final/isolation_diff.json |
+
+- **精确数字：279 + 92 + 12 + 117 = 500 / 0**，与 Lead 预期一致。
+- swift 117 = 既有 111 + 新增 ShortcutTests 6 项；Executed 117 tests, 0 failures。
+- 用户数据隔离：5 个步骤对 track/、根 history.json/queue_state.json/app_settings.json/my_colors.json、output/、data/ 的前后 sha256 全部一致（side_effects_total = 0）；门禁期间根 json 内容/mtime 未变（history/queue 22:11:03、app_settings 00:02:12 均为门禁前既有状态）。证据 qa/gates/logs/final/isolation_diff.json。
+- 失败 0、flaky 0。
+
+## C. 测试数变化（2.6.0 → 2.6.1：494 → 500，+6）
+
+| 套件 | 2.6.0 | 2.6.1 | 变化 |
+|---|---|---|---|
+| run_tests | 279 | 279 | 0 |
+| gui_smoke | 92 | 92 | 0 |
+| stress_protocol | 12 | 12 | 0 |
+| swift test | 111 | 117 | +6（ShortcutTests：命令/通知映射/快捷键表/空格 gate/菜单标题） |
+| **合计** | **494** | **500** | **+6** |
+
+## D. 独立验证证据（T20，qa/verify/）
+
+- qa/verify/keyboard_shortcuts_report.md：静态审计表 + 真实 app E2E 2 次 + 空格/ESC/⌘G/⌘E 链路 + 未自动化人工清单，结论全 PASS 无不合格项。
+- qa/verify/evidence/keyboard/keytest_run1.log、keytest_run2.log：两次 9/9 action + done 完全一致；keytest_noenv.log 为 0 条（钩子仅 env 生效）。
+- qa/ui/keyboard/keytest.log（T19 实现方证据）：菜单 dump 含 8 项快捷键、8 action + done。
+
+## E. 状态与遗留
+
+- 当前工作区（门禁后）：2.6.1 改动未提交（新增 KeyboardCommands.swift、ShortcutTests.swift；修改 PerlerApp.swift/ContentView.swift/AppViewModel.swift/project.yml；core/version.py=2.6.1；qa/ui/keyboard、qa/verify 证据目录）；HEAD 仍为 1c87882。提交由 Lead 执行，本门禁未 commit/push。
+- T20 报告列出 3 项自动化受限的人工验收清单：① 网格宽/高输入框内按空格不应切换对比 overlay；② 特效画廊 ESC 关闭；③ 色卡 ESC 关闭（后两者已有 .cancelAction 静态证据）。
+- 沿用遗留风险：① bare swift test 需 CI 注入 PERLER_* env；② stress S5 在 ps 不可用时内存断言恒真；③ DSH 沙箱下 swift test/build 需 --disable-sandbox；④ UI 外观仍以独立验证 + 截图人工验收为主（无审美快照断言）。
+
+---
+
 # 2.6.0 生成图/PDF editorial 统一最终门禁复测（T15/T17/T18，2026-10-22 00:26–00:30）
 
 > 本节是最新门禁终态（由 T18 执行）；下方 2.5.1 / 2.5.0 / T7 段落保留为历史对照。
-> 证据归档：2.6.0 -> qa/gates/logs/final/；2.5.1 -> qa/gates/logs/final_2.5.1/；2.5.0 -> qa/gates/logs/final_2.5.0/；T7/2.2.0 -> qa/gates/logs/final_2.2.0/。
+> 证据归档：2.6.0 -> qa/gates/logs/final_2.6.0/；2.5.1 -> qa/gates/logs/final_2.5.1/；2.5.0 -> qa/gates/logs/final_2.5.0/；T7/2.2.0 -> qa/gates/logs/final_2.2.0/；当前 qa/gates/logs/final/ 保存 2.6.1 证据。
 
 ## A. 背景
 

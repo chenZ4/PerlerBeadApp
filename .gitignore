@@ -398,3 +398,6 @@ qa/effects/style/_tmp_*
 qa/lead/hero/
 qa/**/__pycache__/
 
+
+# DSH 工具运行时目录
+.dsh/
