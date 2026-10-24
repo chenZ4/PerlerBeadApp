@@ -47,7 +47,7 @@ PerlerBeadApp/
 ├── tests/
 │   ├── run_tests.py           # 引擎+模型+服务层自动化（279 项，2026-10-22 基线）
 │   └── gui_smoke.py           # Tk 版 GUI 冒烟（92 项，零弹窗零交互）
-└── app/Tests/PerlerAppTests/  # Swift 测试（111 项 = 既有 84 + 缩放/平移 11 + 独立验证 15 + hero 资源 1）
+└── app/Tests/PerlerAppTests/  # Swift 测试（117 项 = 既有 84 + 缩放/平移 11 + 独立验证 15 + hero 1 + 快捷键 6）
 ```
 
 ## 2. 分层设计（Tk 版 OOP 化后的目标架构）
@@ -171,6 +171,24 @@ Swift 侧 `Engine` 处理行缓冲、超时（15s）、退出快速失败、回�
   1:1 页纸底 + 裁切角线；页面尺寸/页数/裁切语义与 2.5.x 一致（run_tests 断言）。
 - **golden 语义**：`tests/golden/golden_matrix.json` 只哈希 finished 的纯珠像素区（满覆盖素材无背景），
   因此「底色/文字/PDF 改版」不改变哈希；若改的是珠色映射/特效算法才需重生成。
+
+### 3.8 快捷键（2.6.1 真实绑定）
+
+- **架构**：`KeyboardCommands.swift` 定义 `AppCommand`（8 项）+ `AppShortcuts`（单一来源快捷键表）+
+  `KeyboardCommands: Commands`（File 菜单项）；菜单点击/快捷键 → `NotificationCenter.perlerCommand`
+  → `ContentView.onReceive` 统一分发。不再使用「隐藏 shortcutHost / 按钮 keyboardShortcut」这类
+  随视图状态失活的绑定（历史 bug：⌘O/⌘E/⌘./ESC/空格只有假提示）。
+- **快捷键**：⌘O 打开、⌘G 生成、⌘. 取消、⌘E 导出 PNG、⇧⌘E 导出 PDF、⌘= 放大、⌘− 缩小、⌘0 重置。
+  AppKit 对「⌘E / ⇧⌘E 同 key」的菜单匹配会误命中 ⌘E；`KeyStateCatcher` 在事件到达菜单前拦截
+  ⇧⌘E（以及 US 键盘上 ⌘+ 实际产生的 ⇧⌘=）并派发对应命令。
+- **空格按住对比原图**：`KeyStateCatcher` 本地 keyDown/keyUp monitor（keyCode 49）——无 ⌘/⌥/⌃、
+  非文本输入态（firstResponder 不是 NSTextView）、无弹窗、有图纸时才生效；消费事件避免触发焦点按钮。
+  编辑模式下仍可用（对照原图换色），属有意行为。
+- **ESC**：画廊/色卡关闭按钮 `.keyboardShortcut(.cancelAction)`；PDF 模式 confirmationDialog 的
+  cancel role 走 ESC。
+- **QA E2E 钩子**：`PERLER_KEYTEST=1` 启动时 AppDelegate dump 菜单快捷键、合成 9 个 keyDown 事件
+  （8 菜单 + ⇧⌘=）、断言 action multiset 与 done 后自动退出；正常启动不受影响（无 env 时 0 条输出）。
+  独立验证见 `qa/verify/keyboard_shortcuts_report.md`。
 
 ## 4. 比例模式语义（核心易错点）
 

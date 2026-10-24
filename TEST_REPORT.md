@@ -701,3 +701,44 @@ swift test 增量为：AutoPreviewTests 6（2.4.0）+ ZoomPanTests 10 + AssetTes
 
 最终 279 + 92 + 12 + 111 = **494/0**（详见 qa/gates/final_report.md）。golden 未重生成的理由见 8.1/8.2。
 
+
+---
+
+# 9. 2.6.1 快捷键真实绑定（2026-10-24 用户六轮反馈）
+
+用户实测反馈：『快捷键都没有绑定』。审计确认属实：此前只有生成按钮上的 ⌘G（且无图时 disabled）
+与隐藏 shortcutHost 上的 ⌘=/⌘-/⌘0；⌘O、⌘E、⇧⌘E、⌘. 取消、ESC 关闭画廊、空格对比原图全部未绑定，
+但界面（封面对话、快捷键表、状态条、按钮角标）到处显示这些提示——即“假提示”。
+
+## 9.1 实现
+
+- 新增 `KeyboardCommands.swift`：`AppCommand` 8 项 + `AppShortcuts` 单一来源快捷键表 +
+  `KeyboardCommands: Commands`（File 菜单 8 项）；菜单/快捷键 → `NotificationCenter.perlerCommand`
+  → `ContentView.onReceive` 统一分发。删除隐藏 shortcutHost 与生成按钮上的 keyboardShortcut。
+- 快捷键：⌘O 打开图片 / ⌘G 生成图纸 / ⌘. 取消生成 / ⌘E 导出 PNG / ⇧⌘E 导出 PDF /
+  ⌘= 放大 / ⌘− 缩小 / ⌘0 重置视图；无图或未生成时给出状态提示，不再静默。
+- 空格按住对比原图：`KeyStateCatcher` 本地 keyDown/keyUp monitor（keyCode 49），跳过文本输入态/弹窗态，
+  消费事件避免触发焦点按钮；编辑模式下也可用（对照原图换色，P3 有意保留）。
+- ESC：画廊两处关闭按钮与色卡关闭按钮 `.keyboardShortcut(.cancelAction)`；PDF 模式确认弹窗 cancel role。
+- AppKit 坑修复：⌘E 与 ⇧⌘E 使用同一 keyEquivalent 时菜单会误命中 ⌘E → 在事件到菜单前拦截 ⇧⌘E；
+  同理拦截 US 键盘上 ⌘+ 实际产生的 ⇧⌘= 派发 zoomIn。
+- QA E2E 钩子：`PERLER_KEYTEST=1` 启动时 dump 菜单快捷键、合成 9 个键事件、断言 action multiset 后退出；
+  正常启动无输出。新增 Swift 单测 6 项（AppCommand/快捷键表/通知映射/空格 gate/菜单标题）。
+
+## 9.2 独立验证（T20，全部 PASS）
+
+| 项 | 结果 |
+|---|---|
+| 静态审计：提示→绑定→可达性 | PASS：8 菜单项 ↔ 8 spec 一一对应、无重复键位；提示 token 全部有绑定；旧假绑定已清除；菜单无 disabled，不可达场景用状态提示兜底 |
+| 真实 app E2E（独立 2 次 + 负对照） | PASS：两次 stdout 完全一致；菜单 dump 8 项快捷键；8 命令 action 全部触发（+⇧⌘= 共 9/9 multiset）；无 env 时 0 条 [KEYTEST] |
+| 空格对比 | PASS：按住 overlay 出现（洋红像素 1,123,424→0），松开恢复 1,123,424；文本输入/弹窗/无图/带⌘ 时 gate=false |
+| ESC 关闭 | PASS：PDF 弹窗自动化实测关闭；画廊/色卡 3 处 cancelAction 静态确认（+2 条人工步骤） |
+| 无回归 | PASS：⌘G 有图生成 29×29/841 颗；⌘E 导出 PNG 成功 142,404 bytes；无图/未生成/非忙取消 4 条提示非静默；⌘=/⌘−/⌘0 实测生效 |
+| 单测/构建 | PASS：swift build 通过；swift test 117/117（111 + ShortcutTests 6） |
+
+报告：[qa/verify/keyboard_shortcuts_report.md](qa/verify/keyboard_shortcuts_report.md)；实现方证据：[qa/ui/keyboard/README.md](qa/ui/keyboard/README.md)。
+
+## 9.3 门禁
+
+最终 279 + 92 + 12 + 117 = **500/0**（详见 qa/gates/final_report.md）。
+
