@@ -27,7 +27,18 @@ struct ContentView: View {
         }
         .background(Tok.paper)
         .foregroundStyle(Tok.ink)
-        .background(shortcutHost)
+        .background(
+            KeyStateCatcher(
+                isEnabled: vm.chartImage != nil,
+                onSpaceDown: { compareOriginal = vm.chartImage != nil },
+                onSpaceUp: { compareOriginal = false },
+                onCommandShiftE: { PerlerCommandCenter.post(.exportPDF) },
+                onCommandShiftEquals: { PerlerCommandCenter.post(.zoomIn) })
+        )
+        .onReceive(NotificationCenter.default.publisher(for: .perlerCommand)) { note in
+            guard let command = PerlerCommandCenter.command(from: note) else { return }
+            handleAppCommand(command)
+        }
         .sheet(isPresented: $showColorChart) {
             ColorChartView(paletteInternal: vm.paletteInternal,
                            paletteDisplay: vm.paletteDisplay,
@@ -150,8 +161,8 @@ struct ContentView: View {
             VStack(spacing: 0) {
                 keyRow("打开图片", "⌘ O")
                 keyRow("生成图纸", "⌘ G")
-                keyRow("缩放 / 重置", "⌘+ / ⌘− / ⌘0")
-                keyRow("对比原图", "按住按钮")
+                keyRow("缩放 / 重置", "⌘= / ⌘+ · ⌘− · ⌘0")
+                keyRow("对比原图", "按住空格 / 按钮")
             }
             .padding(.top, 2)
             MicroLabel("OUTPUT  ·  输出").padding(.top, 14)
@@ -453,7 +464,6 @@ struct ContentView: View {
                     }
                 }
                 .buttonStyle(InkButtonStyle(height: Tok.primaryH))
-                .keyboardShortcut("g", modifiers: .command)
                 .disabled(vm.imagePath == nil)
                 .opacity(vm.imagePath == nil ? 0.35 : 1)
             }
@@ -684,7 +694,7 @@ struct ContentView: View {
                                      })
                 .disabled(vm.chartImage == nil)
                 .opacity(vm.chartImage == nil ? 0.4 : 1)
-                Text("滚轮 / 双指缩放 · 双击居中")
+                Text("滚轮 / 双指缩放 · 空格对比原图")
                     .font(TFont.pingfang(9)).foregroundStyle(Tok.inkMuted)
             }
         }
@@ -713,7 +723,7 @@ struct ContentView: View {
                 }
             }
             Spacer()
-            Text(vm.editMode ? "点击格子换色 · 双击居中" : "拖拽平移 · 滚轮 / 双指缩放 · ⌘+ / ⌘− / ⌘0")
+            Text(vm.editMode ? "点击格子换色 · 双击居中" : "拖拽平移 · 滚轮 / 双指缩放 · ⌘= / ⌘+ 缩放")
                 .font(TFont.pingfang(9)).foregroundStyle(Tok.inkMuted)
         }
         .frame(height: 28)
@@ -1007,6 +1017,70 @@ struct ContentView: View {
         vm.exportPDF(to: dest, mode: mode)
     }
 
+    // MARK: - 菜单命令分发（T19）
+
+    /// QA keytest 环境（仅 PERLER_KEYTEST=1）：模态动作只记录，不弹窗
+    static var isKeyTest: Bool {
+        ProcessInfo.processInfo.environment["PERLER_KEYTEST"] == "1"
+    }
+
+    private func handleAppCommand(_ command: AppCommand) {
+        if Self.isKeyTest {
+            KeyTestRecorder.record(command)
+            print("[KEYTEST] action=\(command.rawValue)")
+            fflush(stdout)
+        }
+        switch command {
+        case .openImage:
+            guard !Self.isKeyTest else { return }
+            chooseImage()
+        case .generate:
+            guard !vm.isBusy else {
+                setStatusHint("正在生成中，请稍候或按 ⌘. 取消")
+                return
+            }
+            guard vm.imagePath != nil || vm.selectedTemplate != nil else {
+                setStatusHint("请先导入图片或选择模板（⌘O）")
+                return
+            }
+            vm.generate()
+        case .cancelGenerate:
+            if vm.isBusy {
+                vm.cancelActive()
+            } else {
+                setStatusHint("当前没有正在进行的生成")
+            }
+        case .exportPNG:
+            guard vm.lastResult != nil else {
+                setStatusHint("还没有可导出的图纸，请先生成（⌘G）")
+                return
+            }
+            guard !Self.isKeyTest else { return }
+            exportPNG()
+        case .exportPDF:
+            guard vm.lastResult != nil else {
+                setStatusHint("还没有可导出的图纸，请先生成（⌘G）")
+                return
+            }
+            guard !Self.isKeyTest else { return }
+            showPDFModeDialog = true
+        case .zoomIn:
+            zoomIn()
+        case .zoomOut:
+            zoomOut()
+        case .resetView:
+            resetViewport()
+        }
+    }
+
+    private func setStatusHint(_ text: String) {
+        vm.statusText = text
+        if Self.isKeyTest {
+            print("[KEYTEST] hint=\(text)")
+            fflush(stdout)
+        }
+    }
+
     // MARK: - 缩放 / 平移（T8 修复）
 
     private var currentPreviewImage: NSImage? {
@@ -1029,17 +1103,6 @@ struct ContentView: View {
             get: { effectiveZoomPercent },
             set: { applyZoom($0, anchor: nil) }
         )
-    }
-
-    private var shortcutHost: some View {
-        HStack(spacing: 0) {
-            Button("") { zoomIn() }.keyboardShortcut("=", modifiers: .command)
-            Button("") { zoomOut() }.keyboardShortcut("-", modifiers: .command)
-            Button("") { resetViewport() }.keyboardShortcut("0", modifiers: .command)
-        }
-        .frame(width: 0, height: 0)
-        .opacity(0.001)
-        .accessibilityHidden(true)
     }
 
     private func zoomIn() { zoomStep(1) }
@@ -1277,6 +1340,7 @@ struct EffectsGalleryView: View {
             Spacer()
             Button("关闭  ESC") { dismiss() }
                 .buttonStyle(GhostButtonStyle())
+                .keyboardShortcut(.cancelAction)
         }
         .padding(.horizontal, 28)
         .frame(height: 84)
@@ -1554,6 +1618,7 @@ struct EffectsGalleryView: View {
             Spacer()
             Button("关闭") { dismiss() }
                 .buttonStyle(GhostButtonStyle())
+                .keyboardShortcut(.cancelAction)
             Button("应用并生成") {
                 onApply()
                 dismiss()
@@ -1923,4 +1988,10 @@ struct PreviewInputCatcher: NSViewRepresentable {
         deinit { removeMonitor() }
     }
 }
+
+#Preview("主界面") {
+    ContentView()
+        .frame(width: 1280, height: 800)
+}
+
 
