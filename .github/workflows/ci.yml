@@ -3,8 +3,9 @@
 # - swift-tests:  SwiftUI 壳测试（起真实 Python 引擎子进程，PERLER_PYTHON 指向 runner 的 python）
 # - gui-smoke-windows: Windows Tk 冒烟（跨平台声明验证，观察稳定后再转必过）
 #
-# 依赖说明：opencv 故意不装——chibi 特效对 ImportError 有优雅降级，
-# tests/run_tests.py 会输出「opencv 未安装（大头自动降级）」并照常通过。
+# 依赖说明：统一从 requirements.txt 安装（含 opencv-python）。
+# 不能省略 opencv：run_tests 的线稿描边连续性、背景去除保留主体等断言依赖它，
+# 缺失时实测 3 项失败（2026-12-14 复现）。chibi 无 cv2 降级仍保留，但不作为 CI 前提。
 name: CI
 
 on:
@@ -31,7 +32,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: 安装依赖
-        run: pip install Pillow numpy
+        run: pip install -r requirements.txt
       - name: 无界面自动化测试
         run: python tests/run_tests.py
 
@@ -44,9 +45,10 @@ jobs:
         with:
           python-version: "3.11"
       - name: 安装引擎依赖
-        run: pip install Pillow numpy
+        run: pip install -r requirements.txt
       - name: Swift 测试（真实引擎子进程）
         run: swift test
+        working-directory: app
         env:
           # Engine.findPython 优先读 PERLER_PYTHON；必须是绝对路径
           # （isExecutableFile 不解析裸命令名），pythonLocation 由 setup-python 导出
@@ -62,7 +64,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: 安装依赖
-        run: pip install Pillow numpy tkinterdnd2
+        run: pip install -r requirements.txt
       - name: GUI 冒烟测试（零弹窗）
         run: python tests/gui_smoke.py
 
@@ -78,7 +80,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: 安装引擎依赖
-        run: pip install Pillow numpy
+        run: pip install -r requirements.txt
       - name: 生成工程并运行 UI 测试
         env:
           PERLER_PYTHON: ${{ env.pythonLocation }}/bin/python
