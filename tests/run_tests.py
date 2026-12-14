@@ -17,6 +17,14 @@ from core.processor import ImageProcessor
 
 import numpy as np  # Lab 暴力法校验用
 
+# Windows 非中文控制台默认编码可能不是 UTF-8（如 cp1252）：
+# 强制 UTF-8 输出，避免打印中文测试名/失败信息时 UnicodeEncodeError。
+try:
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+except (AttributeError, ValueError):
+    pass
+
 RESULT = {"passed": 0, "failed": 0, "errors": []}
 TEST_DIR = tempfile.mkdtemp(prefix="perler_test_")
 OUT_DIR = os.path.join(TEST_DIR, "out")
