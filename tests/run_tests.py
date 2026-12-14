@@ -596,7 +596,8 @@ def test_core_server():
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     proc = subprocess.Popen(
         [_sys.executable, os.path.join(root, "core_server.py")],
-        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+        encoding="utf-8", errors="replace")
 
     def req(rid, op, params=None):
         proc.stdin.write(_json.dumps({"id": rid, "op": op, "params": params or {}}) + "\n")
@@ -1545,7 +1546,8 @@ def test_robustness():
     # ---------- 协议层：全流程 + 异常 ----------
     server_proc = subprocess.Popen(
         [_sys.executable, os.path.join(root, "core_server.py")],
-        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+        encoding="utf-8", errors="replace")
 
     def req(rid, op, params=None):
         server_proc.stdin.write(_json.dumps({"id": rid, "op": op, "params": params or {}}) + "\n")
@@ -1792,7 +1794,8 @@ def test_output_prune():
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     proc = subprocess.Popen(
         [sys.executable, os.path.join(root, "core_server.py")],
-        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+        encoding="utf-8", errors="replace")
 
     def req(rid, op, params=None):
         proc.stdin.write(json.dumps({"id": rid, "op": op, "params": params or {}}) + "\n")
